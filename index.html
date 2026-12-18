@@ -115,7 +115,23 @@ details summary{color:var(--mut);font-size:14px;cursor:pointer;padding:6px 0;min
 <h2 style="margin-top:12px" id="subh">子項目</h2><div class="chips" id="subs"></div>
 </div>
 <div class="fld"><label for="date">日期</label><input id="date" type="date"></div>
-<div class="fld"><label for="time">時間</label><div style="display:flex;gap:8px"><input id="time" type="text" inputmode="numeric" maxlength="5" placeholder="例如 1230" autocomplete="off" style="flex:1"><button class="btn sm" id="tnow" type="button" style="flex:none">現在</button></div></div>
+<style>
+.tp{display:flex;align-items:center;gap:8px}
+.whw{position:relative;width:72px;height:132px;border-radius:12px;background:var(--soft);overflow:hidden}
+.whw::before{content:"";position:absolute;left:4px;right:4px;top:46px;height:40px;border-radius:8px;background:var(--pan);border:1px solid var(--line);pointer-events:none}
+.wh{position:relative;height:100%;overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none;overscroll-behavior:contain;
+  -webkit-mask-image:linear-gradient(transparent,#000 30%,#000 70%,transparent);mask-image:linear-gradient(transparent,#000 30%,#000 70%,transparent)}
+.wh::-webkit-scrollbar{display:none}
+.wh div{height:40px;line-height:40px;text-align:center;scroll-snap-align:center;font-family:var(--num);font-size:22px;color:var(--mut);cursor:pointer}
+.wh div.on{color:var(--ink);font-weight:700}
+.wh .pad{height:46px;scroll-snap-align:none;cursor:default}
+.tp b{font-family:var(--num);font-size:24px}
+</style>
+<div class="fld"><label>時間</label><div class="tp">
+<div class="whw"><div class="wh" id="whH" tabindex="0" role="listbox" aria-label="小時"></div></div><b>:</b>
+<div class="whw"><div class="wh" id="whM" tabindex="0" role="listbox" aria-label="分鐘"></div></div>
+<button class="btn sm" id="tnow" type="button">現在</button></div>
+<input id="time" type="hidden"></div>
 <div class="fld" id="frrow"><label for="fr" id="frl">帳戶</label><select id="fr"></select></div>
 <div class="fld" id="torow" style="display:none"><label for="to">轉入</label><select id="to"></select></div>
 <div class="fld"><label for="note">備註</label><input id="note" type="text" list="notes" autocomplete="off" enterkeyhint="done"></div>
@@ -481,7 +497,7 @@ function renderForm(){
   $('#frl').textContent=F.t===1?'存入':F.t===2?'轉出':'付款';
   $('#torow').style.display=F.t===2?'':'none';
   if(!$('#date').value)$('#date').value=toIso(todayInt());
-  if(!F.edit&&!F.tmT)$('#time').value=nowHM();
+  if(!F.edit&&!F.tmT)setTime(nowHM());else syncWheels();
   const fv=$('#fr').dataset.v??(F.t===1?last.a1:last.a0)??(F.t===1?'':(CFG.accs[0]||{}).n)??'';
   accOptions($('#fr'),fv,true);
   accOptions($('#to'),$('#to').dataset.v??last.a2??'',true);
@@ -514,7 +530,7 @@ function openEdit(k){
   const r=ALL.find(x=>x.k===k);if(!r)return;
   F.edit=k;F.t=r.t;F.cat=r.t<2?r.cat:'';F.sub=r.sub||'';
   $('#amount').value=String(r.a);$('#cur').value=r.cur||'TWD';$('#date').value=toIso(r.d);
-  $('#note').value=r.note||'';$('#mer').value=r.mer||'';$('#proj').value=r.proj||'';$('#time').value=hm(r.tm);F.tmT=true;
+  $('#note').value=r.note||'';$('#mer').value=r.mer||'';$('#proj').value=r.proj||'';setTime(hm(r.tm)||nowHM());F.tmT=true;
   $('#fr').dataset.v=r.t===1?r.to:r.fr||'';$('#to').dataset.v=r.t===2?r.to:'';
   if(location.hash!=='#add')location.hash='add';else renderAll();
   scrollTo(0,0);
@@ -561,7 +577,7 @@ function renderList(){
 }
 
 /* ---------- 統計 ---------- */
-const S={t:0,y:Math.floor(todayInt()/10000),m:0,mc:'',open:''};
+const S={t:0,y:Math.floor(todayInt()/10000),m:0,mc:'',open:'',osub:''};
 function renderStat(){
   $$('#sseg button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.t===S.t));
   const tw=r=>val(r)!=null;
@@ -604,10 +620,16 @@ function renderStat(){
   $('#donut').innerHTML=svg;
   $('#ptop').innerHTML=cats.slice(0,4).map(c=>`<div style="display:flex;gap:8px;align-items:center;margin:4px 0">${dot(catColor(c))}<span style="flex:1">${esc(c)}</span><b class="n">${(ct[c]/tot*100).toFixed(1)}%</b></div>`).join('')||'<p class="muted">這段期間沒有記錄。</p>';
   $('#clist').innerHTML=cats.map(c=>{
-    let h=`<button class="crow" data-c="${esc(c)}">${dot(catColor(c))}<span>${esc(c)}<em>${(ct[c]/tot*100).toFixed(1)}%</em></span><b>${fmt(ct[c])}</b></button>`;
+    let h=`<button class="crow" data-c="${esc(c)}" aria-expanded="${S.open===c}">${dot(catColor(c))}<span>${esc(c)}<em>${(ct[c]/tot*100).toFixed(1)}%</em></span><b>${fmt(ct[c])} ${S.open===c?'▴':'▾'}</b></button>`;
     if(S.open===c){const ss=Object.keys(sc[c]).sort((a,b)=>sc[c][b]-sc[c][a]);const smx=sc[c][ss[0]]||1;
-      h+=`<div class="subl">${ss.map(s=>`<div class="mb"><span>${esc(s)}</span><span class="t"><i style="width:${(sc[c][s]/smx*100).toFixed(1)}%;background:${catColor(c)}"></i></span><span>${fmt(sc[c][s])}</span></div>`).join('')}
-      <button class="btn sm" data-go="${esc(c)}" style="margin-top:6px">查看 ${esc(c)} 明細 ›</button></div>`}
+      h+=`<div class="subl">${ss.map(s=>{
+        const rs=per.filter(r=>r.cat===c&&(r.sub||'（無子項目）')===s);
+        let x=`<button class="mb" data-os="${esc(s)}" aria-expanded="${S.osub===s}" style="width:100%"><span>${esc(s)}</span><span class="t"><i style="width:${(sc[c][s]/smx*100).toFixed(1)}%;background:${catColor(c)}"></i></span><span>${fmt(sc[c][s])} ${S.osub===s?'▴':'▾'}</span></button>`;
+        if(S.osub===s){const show=rs.slice(0,100);
+          x+=`<div class="recs" style="padding:0 0 8px 6px"><div class="muted" style="font-size:13px;padding:4px 0">${rs.length} 筆</div>${show.map(r=>rowHTML(r).replace(/<span class="c"><b>.*?<\/b>/,`<span class="c"><b><span class="n">${+String(r.d).slice(4,6)} 月 ${+String(r.d).slice(6)} 日</span></b>`)).join('')}
+          ${rs.length>show.length?`<button class="btn sm" data-go="${esc(c)}" style="margin-top:6px">還有 ${rs.length-show.length} 筆，到明細查看 ›</button>`:''}</div>`}
+        return x}).join('')}
+      <button class="btn sm" data-go="${esc(c)}" style="margin-top:8px">在明細頁查看全部 ${esc(c)} ›</button></div>`}
     return h}).join('');
   const fx={};for(const r of per)if(!tw(r))fx[r.cur]=(fx[r.cur]||0)+r.a;
   const cv={};for(const r of per)if(r.cur&&r.cur!=='TWD'&&tw(r))cv[r.cur]=(cv[r.cur]||0)+r.a;
@@ -803,8 +825,31 @@ $('#to').onchange=e=>{e.target.dataset.v=e.target.value};
 $('#date').onchange=()=>renderDay();
 $('#save').onclick=()=>saveRec(false);
 $('#copy').onclick=()=>saveRec(true);
-$('#time').oninput=e=>{F.tmT=true;const v=e.target.value.replace(/\D/g,'').slice(0,4);e.target.value=v.length>2?v.slice(0,v.length-2)+':'+v.slice(-2):v};
-$('#tnow').onclick=()=>{$('#time').value=nowHM();F.tmT=true};
+/* 時間滾輪 */
+const IH=40;
+function fillWheel(el,n){el.innerHTML='<div class="pad"></div>'+Array.from({length:n},(_,i)=>`<div data-v="${i}" role="option">${String(i).padStart(2,'0')}</div>`).join('')+'<div class="pad"></div>'}
+fillWheel($('#whH'),24);fillWheel($('#whM'),60);
+let wheelBusy=0;
+function wheelVal(el){return Math.max(0,Math.min(el.children.length-3,Math.round(el.scrollTop/IH)))}
+function markWheel(el,v){for(const c of el.children)c.classList.toggle('on',c.dataset.v==String(v))}
+function syncWheels(){
+  const m=/^(\d{1,2}):(\d{2})$/.exec($('#time').value||'')||[0,0,0];
+  wheelBusy++;
+  for(const [el,v] of [[$('#whH'),+m[1]],[$('#whM'),+m[2]]]){el.scrollTop=v*IH;markWheel(el,v)}
+  setTimeout(()=>{wheelBusy--},120);
+}
+function setTime(v){$('#time').value=v;syncWheels()}
+function readWheels(){
+  const h=wheelVal($('#whH')),mi=wheelVal($('#whM'));markWheel($('#whH'),h);markWheel($('#whM'),mi);
+  $('#time').value=String(h).padStart(2,'0')+':'+String(mi).padStart(2,'0');
+}
+for(const el of [$('#whH'),$('#whM')]){
+  let t;el.addEventListener('scroll',()=>{if(wheelBusy)return;F.tmT=true;clearTimeout(t);t=setTimeout(readWheels,80)},{passive:true});
+  el.addEventListener('click',e=>{const d=e.target.closest('[data-v]');if(!d)return;F.tmT=true;el.scrollTo({top:+d.dataset.v*IH,behavior:'smooth'})});
+  el.addEventListener('keydown',e=>{if(e.key!=='ArrowUp'&&e.key!=='ArrowDown')return;e.preventDefault();F.tmT=true;
+    const max=el.children.length-3,v=Math.max(0,Math.min(max,wheelVal(el)+(e.key==='ArrowDown'?1:-1)));el.scrollTop=v*IH;readWheels()});
+}
+$('#tnow').onclick=()=>{setTime(nowHM());F.tmT=true};
 $('#cancel').onclick=()=>resetForm();
 $('#del').onclick=async()=>{const k=F.edit;if(k&&await dialog('刪除這筆記錄？','刪除後無法復原。')){writeOver({[k]:{x:1}});toast('已刪除');resetForm(true)}};
 document.addEventListener('click',e=>{const r=e.target.closest('.row[data-k]');if(r)openEdit(r.dataset.k)});
@@ -820,7 +865,9 @@ $('#mbars').onclick=e=>{if(e.target.closest('.row'))return;
   const b=e.target.closest('[data-m]');if(!b)return;S.m=S.m===+b.dataset.m?0:+b.dataset.m;S.mc='';S.open='';renderStat();
   if(S.m)b.scrollIntoView({block:'nearest'})};
 $('#clist').onclick=e=>{const g=e.target.closest('[data-go]');if(g){L.cat=g.dataset.go;L.per=S.y+(S.m?String(S.m).padStart(2,'0'):'');L.t=String(S.t);$('#lt').value=L.t;L.q='';$('#q').value='';L.n=150;location.hash='list';return}
-  const b=e.target.closest('[data-c]');if(b){S.open=S.open===b.dataset.c?'':b.dataset.c;renderStat()}};
+  if(e.target.closest('.row'))return;
+  const o=e.target.closest('[data-os]');if(o){S.osub=S.osub===o.dataset.os?'':o.dataset.os;renderStat();return}
+  const b=e.target.closest('[data-c]');if(b){S.open=S.open===b.dataset.c?'':b.dataset.c;S.osub='';renderStat()}};
 $('#cseg').onclick=e=>{const b=e.target.closest('button');if(!b)return;CT=+b.dataset.t;openCat='';renderSet()};
 $('#v-set').addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b)return;const cs=CFG.cats[CT],d=b.dataset;
@@ -852,7 +899,7 @@ $('#v-set').addEventListener('change',e=>{const i=e.target.closest('.fxin');if(!
   CFG.fx=CFG.fx||{};(CFG.fx[i.dataset.cur]??={})[i.dataset.y]=v;saveCfg();toast(`${i.dataset.cur} ${i.dataset.y} 匯率已更新`)});
 $('#impf').onchange=e=>{const f=e.target.files[0];if(f)doImport(f);e.target.value=''};
 
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){runRules();checkBackup();if(view==='add'&&!F.edit&&!F.tmT)$('#time').value=nowHM()}});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){runRules();checkBackup();if(view==='add'&&!F.edit&&!F.tmT)setTime(nowHM())}});
 /* ---------- AI 記帳 ---------- */
 let SAMPLE=null,DICT=null,aiFiles=[],aiItems=[],aiMax=4,listening=false;
 async function initAI(){
@@ -959,7 +1006,7 @@ $('#aiout').onclick=e=>{
   if(f){const it=aiItems.splice(+f.dataset.aifill,1)[0];aiRender();
     F.edit=null;F.t=it.t;F.cat=it.t<2?it.cat:'';F.sub=it.t<2?it.sub:'';
     $('#amount').value=String(it.a);$('#cur').value=it.cur;$('#date').value=toIso(it.d);$('#note').value=it.note;$('#mer').value=it.mer;$('#proj').value='';
-    $('#time').value=it.tm?hm(it.tm):nowHM();F.tmT=true;$('#fr').dataset.v=it.acc;$('#to').dataset.v=it.to||'';
+    setTime(it.tm?hm(it.tm):nowHM());F.tmT=true;$('#fr').dataset.v=it.acc;$('#to').dataset.v=it.to||'';
     renderForm();renderDay();$('#tseg').scrollIntoView({behavior:'smooth',block:'start'});toast('已填入，確認後按「新增」');return}
   if(e.target.id==='aiall'){const add={};for(const it of aiItems){const r=aiRec(it);add[r.k]=r}
     const n=aiItems.length;writeOver(add);toast(`已新增 ${n} 筆`);aiClear()}
